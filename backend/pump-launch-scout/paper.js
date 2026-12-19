@@ -12,14 +12,15 @@ class PaperTrader{
   }
   async tick(){
     this.lastTick=new Date().toISOString();
-    for(const c of [...this.candidates]){
+    for(const c of this.candidates.slice(0,2)){
+      this.candidates=this.candidates.filter(x=>x.mint!==c.mint);
       if(Date.now()-c.queuedAt>180000){this.candidates=this.candidates.filter(x=>x.mint!==c.mint);continue;}
       if(this.positions.length>=this.maxOpen||this.dayLoss()<=-this.dailyLossLimit)break;
-      try{const pair=await this.price(c.mint);if(!pair)continue;const liveLiquidity=Number(pair.liquidity?.usd)||0;if(liveLiquidity<10000)continue;const price=Number(pair.priceUsd);if(!(price>0))continue;
+      try{const pair=await this.price(c.mint);if(!pair){this.candidates.push(c);continue;}const liveLiquidity=Number(pair.liquidity?.usd)||0;if(liveLiquidity<10000){this.candidates.push(c);continue;}const price=Number(pair.priceUsd);if(!(price>0))continue;
         const p={mint:c.mint,name:c.name,symbol:c.symbol,entryPrice:price,currentPrice:price,peakPrice:price,amountUsd:this.entryUsd,tokenAmount:this.entryUsd/price,openedAt:new Date().toISOString(),liquidityUsd:Number(pair.liquidity?.usd)||c.liquidityUsd,source:"DexScreener",status:"OPEN"};
         this.positions.push(p);this.candidates=this.candidates.filter(x=>x.mint!==c.mint);this.trades.unshift({...p,type:"PAPER_BUY",estimatedFeeUsd:this.entryUsd*this.feePct/100});if(this.trades.length>300)this.trades.pop();
         console.log(JSON.stringify({event:"paper_buy",mint:p.mint,symbol:p.symbol,entryPrice:price,amountUsd:this.entryUsd}));
-      }catch(e){this.errors++;console.log(JSON.stringify({event:"paper_entry_error",mint:c.mint,message:e.message}));}
+      }catch(e){this.errors++;this.candidates.push(c);console.log(JSON.stringify({event:"paper_entry_error",mint:c.mint,message:e.message}));}
     }
     for(const p of [...this.positions]){
       try{const pair=await this.price(p.mint);if(!pair)continue;const price=Number(pair.priceUsd);if(!(price>0))continue;p.currentPrice=price;p.peakPrice=Math.max(p.peakPrice,price);
