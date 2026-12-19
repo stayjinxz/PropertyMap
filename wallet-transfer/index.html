@@ -20,11 +20,11 @@ a{color:#b9ceff}
 </style></head>
 <body><main>
 <div class="brand">Solana · self-custody</div><h1>Wallet transfer</h1>
-<p class="sub">Connect your sending wallet and approve the transfer inside Phantom. Your keys stay in your wallet.</p>
+<p class="sub">Connect your sending wallet and approve the transfer inside Solflare. Your keys stay in your wallet.</p>
 <section class="panel">
 <div style="font-size:13px;color:#aab5cb">CONNECTED WALLET</div>
 <div id="wallet" class="wallet" style="margin-top:8px">Not connected</div>
-<button id="connect">Connect Phantom</button>
+<button id="connect">Connect Solflare</button>
 </section>
 <section class="panel">
 <label for="recipient">Recipient address</label>
@@ -36,8 +36,8 @@ a{color:#b9ceff}
 <div id="status" class="status" role="status" aria-live="polite"></div>
 </section>
 <section class="panel">
-<div class="warn">Only approve after checking the recipient and amount in Phantom. This page cannot recover funds sent to a wrong address. It never asks for a seed phrase or private key.</div>
-<p class="hint" style="margin-bottom:0">For iPhone: open this page in Phantom's in-app browser so the wallet connection is available. If Phantom is not detected, open Phantom → Browser and visit this page there.</p>
+<div class="warn">Only approve after checking the recipient and amount in Solflare. This page cannot recover funds sent to a wrong address. It never asks for a seed phrase or private key.</div>
+<p class="hint" style="margin-bottom:0">For iPhone: open this page in Solflare's in-app browser so the wallet connection is available.</p>
 </section>
 </main>
 <script src="https://unpkg.com/@solana/web3.js@1.95.3/lib/index.iife.min.js"></script>
@@ -45,8 +45,8 @@ a{color:#b9ceff}
 const SENDER_HINT="EWPZxvimUchLrv6WbUMMs6Yr962C1RCWakUdnE118gRJ";
 const $=id=>document.getElementById(id);let provider=null,publicKey=null;
 function say(t){$("status").textContent=t}
-function getProvider(){if(window.phantom?.solana?.isPhantom)return window.phantom.solana;if(window.solana?.isPhantom)return window.solana;return null}
-async function connect(){provider=getProvider();if(!provider){say("Phantom was not detected. Open this page in Phantom's in-app browser.");return}
+function getProvider(){if(window.solflare?.isSolflare)return window.solflare;if(window.solflare?.connect)return window.solflare;if(window.phantom?.solana?.isPhantom)return window.phantom.solana;if(window.solana?.isPhantom)return window.solana;return null}
+async function connect(){provider=getProvider();if(!provider){say("Solflare was not detected. Open this page in Solflare's in-app browser.");return}
 try{const r=await provider.connect();publicKey=r.publicKey.toString();$("wallet").textContent=publicKey+(publicKey===SENDER_HINT?" · expected sender":" · check this is your intended sending wallet");$("connect").textContent="Wallet connected";$("send").disabled=false;say("Connected. Review the recipient and amount before sending.");}catch(e){say("Connection cancelled: "+(e.message||e));}}
 $("connect").addEventListener("click",connect);
 $("send").addEventListener("click",async()=>{
@@ -68,9 +68,9 @@ const tx=new Transaction({feePayer:sender,recentBlockhash:latest.blockhash}).add
 const fee=await connection.getFeeForMessage(tx.compileMessage(),"confirmed");
 if(balance<lamports+(fee.value||5000)){say("Insufficient balance for this transfer plus network fee.");$("send").disabled=false;return}
 const feeSol=(fee.value||5000)/LAMPORTS_PER_SOL;
-const ok=confirm("Send "+amount+" SOL from\n"+publicKey+"\nto\n"+recipient.toString()+"\n\nEstimated network fee: "+feeSol+" SOL\n\nPhantom will ask you to approve the transaction.");
+const ok=confirm("Send "+amount+" SOL from\n"+publicKey+"\nto\n"+recipient.toString()+"\n\nEstimated network fee: "+feeSol+" SOL\n\nSolflare will ask you to approve the transaction.");
 if(!ok){say("Cancelled. No transaction was sent.");$("send").disabled=false;return}
-say("Waiting for Phantom signature…");
+say("Waiting for Solflare signature…");
 const result=await provider.signAndSendTransaction(tx);
 const signature=typeof result==="string"?result:result.signature;
 say("Transaction submitted. Waiting for confirmation… Signature: "+signature);
