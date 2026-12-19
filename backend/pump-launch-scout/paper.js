@@ -6,7 +6,7 @@ class PaperTrader{
   dayLoss(){const day=new Date().toISOString().slice(0,10);return this.trades.filter(t=>t.closedAt?.slice(0,10)===day).reduce((s,t)=>s+Math.min(0,t.pnlUsd),0);}
   async onToken(t){
     if(this.seen.has(t.mint))return;this.seen.add(t.mint);
-    if(t.verdict!=="LOWER_RISK"||t.riskScore===null||t.riskScore>25||!Number.isFinite(t.liquidityUsd)||t.liquidityUsd<10000)return;
+    if(t.verdict!=="LOWER_RISK"||t.riskScore===null||t.riskScore>25)return;
     if(this.positions.length>=this.maxOpen||this.dayLoss()<=-this.dailyLossLimit)return;
     this.candidates.push({...t,queuedAt:Date.now()});if(this.candidates.length>100)this.candidates.shift();
   }
@@ -15,7 +15,7 @@ class PaperTrader{
     for(const c of [...this.candidates]){
       if(Date.now()-c.queuedAt>180000){this.candidates=this.candidates.filter(x=>x.mint!==c.mint);continue;}
       if(this.positions.length>=this.maxOpen||this.dayLoss()<=-this.dailyLossLimit)break;
-      try{const pair=await this.price(c.mint);if(!pair)continue;const price=Number(pair.priceUsd);if(!(price>0))continue;
+      try{const pair=await this.price(c.mint);if(!pair)continue;const liveLiquidity=Number(pair.liquidity?.usd)||0;if(liveLiquidity<10000)continue;const price=Number(pair.priceUsd);if(!(price>0))continue;
         const p={mint:c.mint,name:c.name,symbol:c.symbol,entryPrice:price,currentPrice:price,peakPrice:price,amountUsd:this.entryUsd,tokenAmount:this.entryUsd/price,openedAt:new Date().toISOString(),liquidityUsd:Number(pair.liquidity?.usd)||c.liquidityUsd,source:"DexScreener",status:"OPEN"};
         this.positions.push(p);this.candidates=this.candidates.filter(x=>x.mint!==c.mint);this.trades.unshift({...p,type:"PAPER_BUY",estimatedFeeUsd:this.entryUsd*this.feePct/100});if(this.trades.length>300)this.trades.pop();
         console.log(JSON.stringify({event:"paper_buy",mint:p.mint,symbol:p.symbol,entryPrice:price,amountUsd:this.entryUsd}));
