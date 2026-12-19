@@ -1,21 +1,21 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solana 100+ SOL Network Scanner</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solana Funded Solana Accounts Scanner</title>
 <style>
 :root{color-scheme:dark;--panel:#111a2a;--line:#26344c;--muted:#9eacc2;--text:#f3f6fb;--accent:#8b7cff;--green:#4ade80}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1a2140 0,#090d16 55%);color:var(--text);font:15px/1.5 system-ui;padding:28px 16px;min-height:100vh}main{max-width:850px;margin:auto}.brand{color:#b5aaff;font-weight:700;letter-spacing:.12em;font-size:12px}h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:8px 0}p{color:var(--muted)}.panel{background:rgba(17,26,42,.94);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:11px;padding:13px 17px;font-weight:700;font-size:15px;cursor:pointer;background:var(--accent);color:white}.btn:disabled{opacity:.5}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.stat{background:#0b1422;border:1px solid var(--line);border-radius:12px;padding:15px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:25px;display:block;margin-top:4px;overflow-wrap:anywhere}.status{padding:12px;background:#0b1422;border-radius:10px;color:var(--muted);margin-top:12px;overflow-wrap:anywhere}.foot{font-size:12px;text-align:center;margin:25px 0}
 </style></head><body><main>
-<div class="brand">SOLANA TOOLS / MAINNET BALANCE ANALYTICS</div><header><h1>100+ SOL Network Scanner</h1><p>Automatically samples recent confirmed mainnet blocks and calculates aggregate balances for system-owned accounts touched in that sample. No address input required.</p></header>
+<div class="brand">SOLANA TOOLS / MAINNET BALANCE ANALYTICS</div><header><h1>Funded Solana Accounts Scanner</h1><p>Automatically samples recent confirmed mainnet blocks and calculates aggregate balances for system-owned accounts touched in that sample. No address input required.</p></header>
 <section class="panel"><div class="row"><button class="btn" id="scan">Scan now</button><span id="updated" style="color:var(--muted)">Starting scan…</span></div><div id="status" class="status" role="status">Connecting to Solana mainnet RPC…</div></section>
 <section class="panel"><div class="grid">
 <div class="stat"><small>Current slot</small><strong id="slot">—</strong></div>
 <div class="stat"><small>Blocks sampled</small><strong id="blocks">—</strong></div>
 <div class="stat"><small>Transactions sampled</small><strong id="txs">—</strong></div>
 <div class="stat"><small>Unique accounts sampled</small><strong id="accounts">—</strong></div>
-<div class="stat"><small>System accounts ≥100 SOL</small><strong id="whales">—</strong></div>
-<div class="stat"><small>Combined balance ≥100 SOL</small><strong id="total">—</strong></div>
+<div class="stat"><small>Funded system accounts</small><strong id="funded">—</strong></div>
+<div class="stat"><small>Combined sampled balance</small><strong id="total">—</strong></div>
 </div></section>
-<section class="panel"><strong>Scan coverage</strong><p id="details">No results yet.</p><p>Threshold is 100 SOL. Individual addresses are not displayed; results are aggregate counts and balances only.</p></section>
+<section class="panel"><strong>Scan coverage</strong><p id="details">No results yet.</p><p>Threshold is any positive SOL balance. Individual addresses are not displayed; results are aggregate counts and balances only.</p></section>
 <section class="panel"><strong>Important limitations</strong><p>This is a recent-block sample, not a complete census of Solana wallets. It checks only system-owned accounts appearing in the sampled transactions, so it will miss wallets that were not active in those blocks. It does not scan the entire chain or provide a list of individual high-balance accounts. A comprehensive network-wide balance index requires a dedicated indexed data provider.</p><p>Only public on-chain data is queried. No private keys or seed phrases are requested or handled.</p></section>
-<div class="foot">Solana mainnet · Confirmed commitment · 100 SOL threshold</div></main>
+<div class="foot">Solana mainnet · Confirmed commitment · any-positive-balance threshold</div></main>
 <script>
 const $=id=>document.getElementById(id),RPCS=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'],SYSTEM='11111111111111111111111111111111';
 async function rpc(method,params){let err;for(const url of RPCS){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});if(!r.ok)throw Error('RPC HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message||'RPC error');return j.result}catch(e){err=e}}throw err||Error('RPC unavailable')}
@@ -26,9 +26,9 @@ async function scan(){
   const addresses=new Set(),summaries=[];let txCount=0,validBlocks=0;
   for(const s of chosen){try{const b=await rpc('getBlock',[s,{commitment:'confirmed',transactionDetails:'full',rewards:false,maxSupportedTransactionVersion:0}]);if(!b)continue;validBlocks++;const txs=b.transactions||[];txCount+=txs.length;for(const tx of txs){for(const k of (tx.transaction?.message?.accountKeys||[])){const a=typeof k==='string'?k:(k.pubkey||'');if(a)addresses.add(a)}}summaries.push('Slot '+s+': '+txs.length+' transactions')}catch(e){summaries.push('Slot '+s+': details unavailable')}}
   const list=[...addresses],batches=[];for(let i=0;i<list.length;i+=100)batches.push(list.slice(i,i+100));
-  let richCount=0,richLamports=0,checked=0;
-  for(let i=0;i<batches.length;i++){const result=await rpc('getMultipleAccounts',[batches[i],{commitment:'confirmed',encoding:'base64'}]);for(const acct of (result.value||[])){checked++;if(acct&&acct.owner===SYSTEM&&acct.lamports>=100000000000){richCount++;richLamports+=acct.lamports}}}
-  $('slot').textContent=Number(slot).toLocaleString();$('blocks').textContent=validBlocks.toLocaleString();$('txs').textContent=txCount.toLocaleString();$('accounts').textContent=addresses.size.toLocaleString();$('whales').textContent=richCount.toLocaleString();$('total').textContent=(richLamports/1e9).toLocaleString(undefined,{maximumFractionDigits:2})+' SOL';$('details').textContent=summaries.join(' · ')+' · Balance checks: '+checked.toLocaleString()+' sampled accounts.';
+  let fundedCount=0,fundedLamports=0,checked=0;
+  for(let i=0;i<batches.length;i++){const result=await rpc('getMultipleAccounts',[batches[i],{commitment:'confirmed',encoding:'base64'}]);for(const acct of (result.value||[])){checked++;if(acct&&acct.owner===SYSTEM&&acct.lamports>0){fundedCount++;fundedLamports+=acct.lamports}}}
+  $('slot').textContent=Number(slot).toLocaleString();$('blocks').textContent=validBlocks.toLocaleString();$('txs').textContent=txCount.toLocaleString();$('accounts').textContent=addresses.size.toLocaleString();$('funded').textContent=fundedCount.toLocaleString();$('total').textContent=(fundedLamports/1e9).toLocaleString(undefined,{maximumFractionDigits:2})+' SOL';$('details').textContent=summaries.join(' · ')+' · Balance checks: '+checked.toLocaleString()+' sampled accounts.';
   $('updated').textContent='Updated '+new Date().toLocaleTimeString();$('status').textContent='Scan complete. Aggregate only: qualifying individual addresses are not displayed. This covers sampled transaction accounts only.';
  }catch(e){$('status').textContent='Scan failed: '+(e.message||'RPC unavailable')+'. Public RPC limits may require retrying.'}
  finally{$('scan').disabled=false}
