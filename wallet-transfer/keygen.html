@@ -17,21 +17,66 @@
 <section class="panel"><strong>Important limitations</strong><p>This samples up to 64 confirmed blocks distributed across approximately the last 2 hours; it is not a complete census of Solana wallets. It checks only system-owned accounts appearing in the sampled transactions, so it will miss wallets that were not active in those blocks. It does not scan the entire chain or provide a list of individual high-balance accounts. A comprehensive network-wide balance index requires a dedicated indexed data provider.</p><p>Only public on-chain data is queried. No private keys or seed phrases are requested or handled.</p></section>
 <div class="foot">Solana mainnet · Last 2 hours · Up to 64 sampled confirmed blocks · Any-positive-balance threshold</div></main>
 <script>
-const $=id=>document.getElementById(id),RPCS=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'],SYSTEM='11111111111111111111111111111111';
-async function rpc(method,params){let err;for(const url of RPCS){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});if(!r.ok)throw Error('RPC HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message||'RPC error');return j.result}catch(e){err=e}}throw err||Error('RPC unavailable')}
-async function scan(){
- $('scan').disabled=true;$('status').textContent='Sampling confirmed blocks across the last 2 hours; validating block retrieval and account parsing…';
- try{
-  const slot=await rpc('getSlot',[{commitment:'confirmed'}]),startSlot=Math.max(0,slot-18000),slots=await rpc('getBlocks',[startSlot,slot,{commitment:'confirmed'}]),allSlots=slots||[],chosen=allSlots.filter((_,i)=>i%Math.max(1,Math.ceil(allSlots.length/64))===0).slice(-64);
-  const addresses=new Set(),summaries=[];let txCount=0,validBlocks=0,blockErrors=0;
-  for(const s of chosen){try{const b=await rpc('getBlock',[s,{commitment:'confirmed',transactionDetails:'full',rewards:false,maxSupportedTransactionVersion:1}]);if(!b)continue;validBlocks++;const txs=b.transactions||[];txCount+=txs.length;for(const tx of txs){const msg=tx.transaction?.message||{};for(const k of (msg.accountKeys||[])){const a=typeof k==='string'?k:(k.pubkey||'');if(a)addresses.add(a)}const meta=tx.meta||{};for(const k of [...(meta.loadedAddresses?.writable||[]),...(meta.loadedAddresses?.readonly||[])]){const a=typeof k==='string'?k:(k.pubkey||'');if(a)addresses.add(a)}}summaries.push('Slot '+s+': '+txs.length+' transactions')}catch(e){blockErrors++;summaries.push('Slot '+s+': '+(e.message||'block fetch failed'))}}
-  if(validBlocks===0)throw Error('RPC returned no readable blocks in the selected 2-hour window. '+(summaries[0]||'No block data available.'));if(addresses.size===0)throw Error('Blocks loaded, but no transaction account keys were parsed.');const list=[...addresses],batches=[];for(let i=0;i<list.length;i+=100)batches.push(list.slice(i,i+100));
-  let fundedCount=0,fundedLamports=0,checked=0;
-  for(let i=0;i<batches.length;i++){const result=await rpc('getMultipleAccounts',[batches[i],{commitment:'confirmed',encoding:'base64'}]);for(const acct of (result.value||[])){checked++;if(acct&&acct.owner===SYSTEM&&acct.lamports>0){fundedCount++;fundedLamports+=acct.lamports}}}
-  $('slot').textContent=Number(slot).toLocaleString();$('blocks').textContent=validBlocks.toLocaleString();$('txs').textContent=txCount.toLocaleString();$('accounts').textContent=addresses.size.toLocaleString();$('funded').textContent=fundedCount.toLocaleString();$('total').textContent=(fundedLamports/1e9).toLocaleString(undefined,{maximumFractionDigits:2})+' SOL';$('details').textContent=summaries.join(' · ')+' · Block retrieval errors: '+blockErrors.toLocaleString()+' · Balance checks: '+checked.toLocaleString()+' sampled accounts.';
-  $('updated').textContent='Updated '+new Date().toLocaleTimeString();$('status').textContent='Scan complete. Readable blocks: '+validBlocks+'; parsed accounts: '+addresses.size+'; balance checks: '+checked+'. Aggregate only; individual addresses are not displayed.';
- }catch(e){$('status').textContent='Scan failed: '+(e.message||'RPC unavailable')+'. Public RPC limits may require retrying.'}
- finally{$('scan').disabled=false}
+const $=id=>document.getElementById(id);
+const RPC='https://api.mainnet-beta.solana.com';
+const SYSTEM='11111111111111111111111111111111';
+async function rpc(method,params){
+ const r=await fetch(RPC,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+ if(!r.ok) throw Error('RPC HTTP '+r.status);
+ const j=await r.json();
+ if(j.error) throw Error(j.error.message||'RPC error');
+ return j.result;
 }
-$('scan').addEventListener('click',scan);scan();
+async function scan(){
+ const btn=$('scan');btn.disabled=true;
+ for(const id of ['slot','blocks','txs','accounts','funded','total']) $(id).textContent='—';
+ $('details').textContent='Waiting for scan results…';
+ try{
+  $('updated').textContent='Connecting…';
+  $('status').textContent='Step 1 of 3: connecting to Solana mainnet…';
+  const slot=await rpc('getSlot',[{commitment:'confirmed'}]);
+  $('slot').textContent=Number(slot).toLocaleString();
+  $('status').textContent='Step 2 of 3: checking the latest available block…';
+  let block=null,usedSlot=null,lastError='';
+  for(let offset=0;offset<8;offset++){
+   const candidate=Math.max(0,slot-offset);
+   try{
+    block=await rpc('getBlock',[candidate,{commitment:'confirmed',transactionDetails:'full',rewards:false,maxSupportedTransactionVersion:1,encoding:'json'}]);
+    if(block){usedSlot=candidate;break;}
+   }catch(e){lastError=e.message||'Block unavailable';}
+  }
+  if(!block) throw Error('Could not read a recent block. '+lastError);
+  const txs=block.transactions||[],accounts=new Set();
+  for(const tx of txs){
+   const msg=tx.transaction?.message||{};
+   for(const k of (msg.accountKeys||[])){const a=typeof k==='string'?k:(k.pubkey||'');if(a)accounts.add(a);}
+   const meta=tx.meta||{};
+   for(const k of [...(meta.loadedAddresses?.writable||[]),...(meta.loadedAddresses?.readonly||[])]){
+    const a=typeof k==='string'?k:(k.pubkey||'');if(a)accounts.add(a);
+   }
+  }
+  if(!accounts.size) throw Error('Block loaded, but it contained no readable account keys.');
+  $('blocks').textContent='1';
+  $('txs').textContent=txs.length.toLocaleString();
+  $('accounts').textContent=accounts.size.toLocaleString();
+  $('status').textContent='Step 3 of 3: checking balances for up to 100 accounts…';
+  const list=[...accounts].slice(0,100);
+  const result=await rpc('getMultipleAccounts',[list,{commitment:'confirmed',encoding:'base64'}]);
+  let count=0,lamports=0;
+  for(const acct of (result.value||[])){
+   if(acct&&acct.owner===SYSTEM&&acct.lamports>0){count++;lamports+=acct.lamports;}
+  }
+  $('funded').textContent=count.toLocaleString();
+  $('total').textContent=(lamports/1e9).toLocaleString(undefined,{maximumFractionDigits:4})+' SOL';
+  $('details').textContent='Read block '+usedSlot+'. Checked '+(result.value||[]).length+' of '+accounts.size+' accounts; this is a tiny sample, not a network-wide scan.';
+  $('updated').textContent='Updated '+new Date().toLocaleTimeString();
+  $('status').textContent='Scan complete. One recent block read successfully; aggregate sample only.';
+ }catch(e){
+  $('status').textContent='Scan failed: '+(e.message||'Unknown RPC error');
+  $('details').textContent='No complete result was produced. Tap Scan now to retry.';
+ }finally{btn.disabled=false;}
+}
+$('scan').addEventListener('click',scan);
+$('updated').textContent='Ready';
+$('status').textContent='Ready. Tap Scan now to begin.';
 </script></body></html>
