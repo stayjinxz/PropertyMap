@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solana USDC Transfer</title>
+<style>
+:root{color-scheme:dark;--bg:#090d16;--panel:#111a2a;--line:#293750;--muted:#a5b2c8;--text:#f4f6fb;--accent:#8b7cff}*{box-sizing:border-box}body{margin:0;padding:24px 16px;background:radial-gradient(ellipse at top,#1a2140 0,#090d16 60%);color:var(--text);font:16px/1.5 system-ui}main{max-width:650px;margin:auto}h1{font-size:32px;margin:8px 0}p{color:var(--muted)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0}.field{display:block;margin:15px 0 6px;color:var(--muted)}input{width:100%;padding:14px;border-radius:10px;border:1px solid var(--line);background:#0b1422;color:var(--text);font:inherit}.btn{border:0;border-radius:11px;padding:14px 18px;font:700 16px system-ui;background:var(--accent);color:white;cursor:pointer}.btn:disabled{opacity:.5}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.status{padding:14px;background:#0b1422;border-radius:10px;margin-top:14px;overflow-wrap:anywhere;color:var(--muted)}.small{font-size:13px}.mono{overflow-wrap:anywhere;font-family:ui-monospace,monospace}.warn{color:#ffd38a}
+</style></head><body><main>
+<p>ONE-PAGE SOLANA TOOL · MAINNET</p><h1>USDC transfer</h1>
+<p>Connect your existing Solana wallet, check its USDC balance, and sign a transfer from this page. Your secret key never enters this website.</p>
+<section class="panel">
+ <div class="row"><button class="btn" id="connect">Connect wallet</button><span id="walletState">Not connected</span></div>
+ <p class="small mono" id="walletAddress">Expected sender: 5HyuEudHKLNWNwRp9FHyizdKy8HiQBj7A93C5Q5nABqd</p>
+ <p>USDC balance: <strong id="balance">—</strong></p>
+</section>
+<section class="panel">
+ <label class="field" for="recipient">Recipient Solana address</label>
+ <input id="recipient" autocomplete="off" spellcheck="false" value="GTyLYjt6WS5g8KMAXH5ZhEzMN7aP597rdHSREsrsy2DM">
+ <label class="field" for="amount">USDC amount</label>
+ <input id="amount" inputmode="decimal" type="number" min="0.000001" step="0.000001" placeholder="e.g. 10.00">
+ <p class="small">Network: Solana mainnet · Token: native USDC (6 decimals). Network fees are paid in SOL.</p>
+ <button class="btn" id="send" disabled>Review & sign USDC transfer</button>
+ <div class="status" id="status" role="status">Connect the expected sender wallet to begin.</div>
+</section>
+<section class="panel small"><strong>Security</strong><p class="warn">This page never asks for a seed phrase or private key. A compatible wallet signer must be available in the browser. Review the recipient and amount in your wallet before approving. Transfers are irreversible.</p></section>
+</main>
+<script type="module">
+import {Connection,PublicKey,Transaction} from 'https://esm.sh/@solana/web3.js@1.98.4';
+import {getAssociatedTokenAddress,createAssociatedTokenAccountIdempotentInstruction,createTransferCheckedInstruction,getAccount} from 'https://esm.sh/@solana/spl-token@0.4.14?external=@solana/web3.js';
+const EXPECTED='5HyuEudHKLNWNwRp9FHyizdKy8HiQBj7A93C5Q5nABqd';
+const MINT=new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+const connection=new Connection('https://api.mainnet-beta.solana.com','confirmed');
+const $=id=>document.getElementById(id);
+let provider=null,owner=null,usdcBalance=0;
+function say(s){$('status').textContent=s}
+function getProvider(){return window.solflare?.isSolflare?window.solflare:(window.solana?.isPhantom||window.solana?.isSolflare?window.solana:null)}
+async function refreshBalance(){
+ const ata=await getAssociatedTokenAddress(MINT,owner);
+ try{const acct=await getAccount(connection,ata);usdcBalance=Number(acct.amount)/1e6;$('balance').textContent=usdcBalance.toLocaleString(undefined,{maximumFractionDigits:6})+' USDC'}
+ catch(e){usdcBalance=0;$('balance').textContent='0 USDC (token account not found)'}
+}
+$('connect').onclick=async()=>{
+ try{
+  provider=getProvider();
+  if(!provider)throw Error('No compatible wallet signer detected in this browser. Open this page in a browser that has your Solana wallet available.');
+  const result=await provider.connect();
+  owner=new PublicKey(result?.publicKey||provider.publicKey);
+  $('walletAddress').textContent='Connected: '+owner.toBase58();
+  if(owner.toBase58()!==EXPECTED)throw Error('Connected wallet does not match the specified sender address. No transfer enabled.');
+  $('walletState').textContent='Connected · sender verified';
+  await refreshBalance();
+  $('send').disabled=false;
+  say('Wallet connected and sender verified. Enter the amount, then review the transfer.');
+ }catch(e){$('send').disabled=true;say('Connection failed: '+(e.message||e))}
+};
+$('send').onclick=async()=>{
+ $('send').disabled=true;
+ try{
+  if(!provider||!owner||owner.toBase58()!==EXPECTED)throw Error('Connect the specified sender wallet first.');
+  const recipient=new PublicKey($('recipient').value.trim());
+  if(recipient.equals(owner))throw Error('Recipient must be a different wallet.');
+  const amount=Number($('amount').value);
+  if(!Number.isFinite(amount)||amount<=0||!Number.isSafeInteger(Math.round(amount*1e6)))throw Error('Enter a valid USDC amount with no more than 6 decimal places.');
+  const units=BigInt(Math.round(amount*1e6));
+  await refreshBalance();
+  if(units>BigInt(Math.round(usdcBalance*1e6)))throw Error('Insufficient USDC balance.');
+  say('Preparing transfer and checking token accounts…');
+  const senderAta=await getAssociatedTokenAddress(MINT,owner);
+  const recipientAta=await getAssociatedTokenAddress(MINT,recipient);
+  const tx=new Transaction();
+  tx.add(createAssociatedTokenAccountIdempotentInstruction(owner,recipientAta,recipient,MINT));
+  tx.add(createTransferCheckedInstruction(senderAta,MINT,recipientAta,owner,units,6));
+  const latest=await connection.getLatestBlockhash('confirmed');
+  tx.feePayer=owner;tx.recentBlockhash=latest.blockhash;
+  say('Transaction prepared. Confirm the exact USDC amount and recipient in your wallet.');
+  let signature;
+  if(typeof provider.signAndSendTransaction==='function'){
+   const sent=await provider.signAndSendTransaction(tx);
+   signature=sent?.signature||sent;
+  }else if(typeof provider.signTransaction==='function'){
+   const signed=await provider.signTransaction(tx);
+   signature=await connection.sendRawTransaction(signed.serialize());
+  }else throw Error('This wallet provider does not expose transaction signing.');
+  if(typeof signature!=='string')signature=signature?.signature||String(signature);
+  say('Transaction submitted. Waiting for Solana confirmation…');
+  const confirmation=await connection.confirmTransaction({signature,blockhash:latest.blockhash,lastValidBlockHeight:latest.lastValidBlockHeight},'confirmed');
+  if(confirmation.value?.err)throw Error('Transaction failed on-chain: '+JSON.stringify(confirmation.value.err));
+  say('Transfer confirmed. Signature: '+signature+' · Solscan: https://solscan.io/tx/'+signature);
+  await refreshBalance();
+ }catch(e){say('Transfer not completed: '+(e.message||e))}
+ finally{$('send').disabled=!owner||owner.toBase58()!==EXPECTED}
+};
+</script></body></html>
