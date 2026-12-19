@@ -2,128 +2,88 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Solana Key Generator</title>
-<script src="https://unpkg.com/@solana/web3.js@1.98.4/lib/index.iife.min.js"></script>
+<title>Solana Dormant Wallet Checker</title>
 <style>
-:root{color-scheme:dark;--bg:#090d16;--panel:#111a2a;--line:#26344c;--muted:#9eacc2;--text:#f3f6fb;--accent:#8b7cff;--green:#4ade80}
+:root{color-scheme:dark;--bg:#090d16;--panel:#111a2a;--line:#26344c;--muted:#9eacc2;--text:#f3f6fb;--accent:#8b7cff;--green:#4ade80;--amber:#ffd18b}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1a2140 0,#090d16 55%);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:28px 16px}
-main{max-width:720px;margin:auto}.brand{color:#b5aaff;font-weight:700;letter-spacing:.12em;font-size:12px}.hero{margin:10px 0 24px}h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:8px 0}p{color:var(--muted)}.panel{background:rgba(17,26,42,.94);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 12px 35px #0003}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:11px;padding:13px 17px;font-weight:700;font-size:15px;cursor:pointer;background:var(--accent);color:white}.btn.secondary{background:#202d44;border:1px solid #3b4b67}.btn:disabled{opacity:.5;cursor:wait}.field{margin:16px 0}label{display:block;font-weight:650;margin-bottom:7px}textarea,input{width:100%;background:#0a1220;border:1px solid #33435d;color:#eef3ff;border-radius:10px;padding:12px;font:13px ui-monospace,monospace;overflow-wrap:anywhere}textarea{min-height:72px;resize:vertical}small,.hint{color:var(--muted)}.status{padding:10px 12px;background:#0b1422;border-radius:10px;color:var(--muted);margin-top:12px}.warn{border-color:#76552a;background:#241b12}.warn strong{color:#ffd18b}.balance{font-size:28px;font-weight:750}.result{padding:14px;border:1px solid var(--line);border-radius:12px;margin-top:12px}.result strong{display:block;margin-bottom:4px}.good{color:var(--green)}.alert{color:#ffd18b}.foot{font-size:12px;text-align:center;margin:25px 0}
+main{max-width:720px;margin:auto}.brand{color:#b5aaff;font-weight:700;letter-spacing:.12em;font-size:12px}.hero{margin:10px 0 24px}h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:8px 0}p{color:var(--muted)}.panel{background:rgba(17,26,42,.94);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 12px 35px #0003}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:11px;padding:13px 17px;font-weight:700;font-size:15px;cursor:pointer;background:var(--accent);color:white}.btn:disabled{opacity:.5;cursor:wait}input{width:100%;background:#0a1220;border:1px solid #33435d;color:#eef3ff;border-radius:10px;padding:14px;font:14px ui-monospace,monospace}.field{margin:16px 0}label{display:block;font-weight:650;margin-bottom:7px}.status{padding:12px;background:#0b1422;border-radius:10px;color:var(--muted);margin-top:12px;overflow-wrap:anywhere}.result{padding:16px;border:1px solid var(--line);border-radius:12px;margin-top:14px}.result strong{display:block;margin-bottom:5px;font-size:18px}.good{color:var(--green)}.alert{color:var(--amber)}.stat{font-size:25px;font-weight:750}.muted{color:var(--muted)}.foot{font-size:12px;text-align:center;margin:25px 0}
 </style></head>
 <body><main>
-<div class="brand">SOLANA TOOLS / LOCAL KEYPAIR</div>
-<header class="hero"><h1>Solana Key Generator</h1><p>Generate a brand-new Solana wallet on this device, derive its public address, and check its mainnet balance.</p></header>
+<div class="brand">SOLANA TOOLS / PUBLIC-CHAIN LOOKUP</div>
+<header class="hero"><h1>Dormant Wallet Checker</h1><p>Check a Solana public address for prior on-chain activity and whether its most recent transaction was at least 365 days ago.</p></header>
 <section class="panel">
-<div class="row"><button class="btn" id="generate">Generate new wallet</button><button class="btn secondary" id="check" disabled>Chec<section class="panel">
-<div class="row"><button class="btn" id="generate">Generate new wallet</button><button class="btn secondary" id="check" disabled>Check again</button></div>
-<div id="status" class="status" role="status">Ready. A newly generated address will be checked automatically.</div>
-<div class="field"><label for="pub">Public address</label><textarea id="pub" readonly placeholder="Your new public address appears here"></textarea><button class="btn secondary" id="copyPub" disabled>Copy public address</button></div>
-<div class="field"><label for="secret">Private key (base58)</label><textarea id="secret" readonly placeholder="Generated locally; never share this key"></textarea><div class="row"><button class="btn secondary" id="copySecret" disabled>Copy private key</button><small>Keep this secret offline.</small></div></div>
-<div class="field"><label>Mainnet balance</label><div class="balance" id="balance">— SOL</div></div>
-<div id="checkResult" class="result" aria-live="polite"><strong>Address activity</strong><span id="activity">Not checked yet.</span></div>
+<div class="field"><label for="address">Solana public address</label><input id="address" autocomplete="off" spellcheck="false" placeholder="Paste a public address (base58)"></div>
+<div class="row"><button class="btn" id="check">Check address</button></div>
+<div id="status" class="status" role="status">Enter a public address to begin. This tool checks public blockchain data only.</div>
+<div id="result" class="result" aria-live="polite" hidden>
+<strong id="classification">—</strong>
+<div class="field"><span class="muted">Current SOL balance</span><div class="stat" id="balance">—</div></div>
+<div class="field"><span class="muted">Most recent transaction</span><div id="lastActivity">—</div></div>
+<div class="field"><span class="muted">Days since last transaction</span><div id="age">—</div></div>
+</div>
 </section>
-<section class="panel warn"><strong>Security warning</strong><p>The keypair is generated in this browser. The page sends only the public address to Solana RPC endpoints for balance and transaction-history checks; it does not send the private key to those endpoints or to your server. Anyone with the private key can control the wallet. Do not share it or paste it into chat. Refreshing clears the displayed key. For maximum assurance, use a trusted device and inspect the page's loaded dependencies.</p></section>
-<div class="foot">Wallet generation happens locally. Address checks query public Solana mainnet RPC services.</div>
+<section class="panel"><strong>How classification works</strong><p><span class="good">Dormant (365+ days):</span> the address has at least one recorded transaction and its latest transaction is at least 365 days old.</p><p><span class="alert">Active (under 365 days):</span> the latest recorded transaction is newer than 365 days.</p><p>No transaction history is classified as <b>no prior activity</b>, not dormant. If the RPC cannot provide a reliable timestamp, the result is marked unknown.</p></section>
+<section class="panel"><strong>Privacy and safety</strong><p>This page accepts public addresses only. It does not generate, request, store, or use private keys or seed phrases. It queries public Solana RPC services for the address's balance and latest transaction. A dormant address is not necessarily abandoned, available, or safe to use.</p></section>
+<div class="foot">Public mainnet data only · 365-day inactivity threshold</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let current=null;
-function encodeBase58(bytes){
- const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
- let zeros=0;while(zeros<bytes.length&&bytes[zeros]===0)zeros++;
- const digits=[];
- for(let i=zeros;i<bytes.length;i++){let carry=bytes[i];for(let j=0;j<digits.length;j++){carry+=digits[j]<<8;digits[j]=carry%58;carry=Math.floor(carry/58);}while(carry){digits.push(carry%58);carry=Math.floor(carry/58);}}
- let out='1'.repeat(zeros);for(let i=digits.length-1;i>=0;i--)out+=alphabet[digits[i]];return out;
-}
-function setStatus(s){$('status').textContent=s;}
-async function rpcCall(method,params){
- const endpoints=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
- let last;
+const endpoints=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
+async function rpc(method,params){
+ let lastError;
  for(const endpoint of endpoints){
   try{
    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
    if(!response.ok)throw new Error('RPC HTTP '+response.status);
-   const data=await response.json();if(data.error)throw new Error(data.error.message||'RPC error');return data.result;
-  }catch(e){last=e;}
+   const json=await response.json();if(json.error)throw new Error(json.error.message||'RPC error');return json.result;
+  }catch(error){lastError=error;}
  }
- throw last||new Error('All RPC endpoints unavailable');
+ throw lastError||new Error('RPC endpoints unavailable');
 }
-async function checkCurrent(){
- if(!current)return;
- $('check').disabled=true;$('generate').disabled=true;
- $('activity').textContent='Checking balance and recent transaction history…';
- setStatus('Checking this generated address on Solana mainnet…');
- try{
-  const address=current.publicKey.toBase58();
-  const [lamports,signatures]=await Promise.all([
-   rpcCall('getBalance',[address,{commitment:'confirmed'}]),
-   rpcCall('getSignaturesForAddress',[address,{limit:1,commitment:'confirmed'}])
-  ]);
-  const sol=Number(lamports)/solanaWeb3.LAMPORTS_PER_SOL;
-  $('balance').textContent=sol.toFixed(6)+' SOL';
-  const hasHistory=Array.isArray(signatures)&&signatures.length>0;
-  if(sol>0||hasHistory){
-   $('activity').innerHTML='<strong class="alert">CAUTION — address is not fresh</strong><span> '+(sol>0?'It currently holds SOL. ':'')+(hasHistory?'It has prior on-chain transaction history. ':'')+'Do not use this generated key as a fresh wallet.</span>';
-   setStatus('Check complete: this address has funds or prior activity. Treat it as used.');
-  }else{
-   $('activity').innerHTML='<strong class="good">No activity detected</strong><span> No SOL balance and no transaction history were returned. This is consistent with a fresh address.</span>';
-   setStatus('Check complete: no balance or transaction history detected.');
-  }
- }catch(e){
-  $('activity').textContent='Could not verify this address. Do not assume it is unused; retry the check.';
-  setStatus('Balance/activity check failed: '+(e.message||'RPC unavailable'));
- }finally{$('check').disabled=false;$('generate').disabled=false;}
-}
-$('generate').addEventListener('click',()=>{
- try{
-  if(!window.solanaWeb3?.Keypair)throw new Error('Solana library did not load. Check your connection and reload.');
-  current=solanaWeb3.Keypair.generate();
-  $('pub').value=current.publicKey.toBase58();$('secret').value=encodeBase58(current.secretKey);
-  $('balance').textContent='Checking…';$('activity').textContent='Checking…';
-  $('check').disabled=false;$('copyPub').disabled=false;$('copySecret').disabled=false;
-  checkCurrent();
- }catch(e){setStatus(e.message||'Could not generate wallet.');}
-});
-$('check').addEventListener('click',checkCurrent);
-$('copyPub').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('pub').value);setStatus('Public address copied.');}catch(e){setStatus('Clipboard access unavailable; select and copy the address manually.');}});
-$('copySecret').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('secret').value);setStatus('Private key copied. Clear your clipboard after securely backing it up.');}catch(e){setStatus('Clipboard access unavailable; select and copy the key manually.');}});
-</script></body></html>ntById(id);
-let current=null;
-function encodeBase58(bytes){
- const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
- let zeros=0;while(zeros<bytes.length&&bytes[zeros]===0)zeros++;
- const digits=[];
- for(let i=zeros;i<bytes.length;i++){
-  let carry=bytes[i];
-  for(let j=0;j<digits.length;j++){carry+=digits[j]<<8;digits[j]=carry%58;carry=Math.floor(carry/58);}
-  while(carry){digits.push(carry%58);carry=Math.floor(carry/58);}
- }
- let out='1'.repeat(zeros);
- for(let i=digits.length-1;i>=0;i--)out+=alphabet[digits[i]];
- return out;
-}
-function setStatus(s){$('status').textContent=s;}
-$('generate').addEventListener('click',()=>{
- try{
-  if(!window.solanaWeb3?.Keypair)throw new Error('Solana library did not load. Check your connection and reload.');
-  current=solanaWeb3.Keypair.generate();
-  $('pub').value=current.publicKey.toBase58();
-  $('secret').value=encodeBase58(current.secretKey);
-  $('balance').textContent='— SOL';
-  $('check').disabled=false;$('copyPub').disabled=false;$('copySecret').disabled=false;
-  setStatus('New wallet generated locally. Back up the private key securely before leaving this page.');
- }catch(e){setStatus(e.message||'Could not generate wallet.');}
-});
-$('copyPub').addEventListener('click',async()=>{await navigator.clipboard.writeText($('pub').value);setStatus('Public address copied.');});
-$('copySecret').addEventListener('click',async()=>{await navigator.clipboard.writeText($('secret').value);setStatus('Private key copied to clipboard. Clear your clipboard after securely backing it up.');});
+function showStatus(message){$('status').textContent=message;}
 $('check').addEventListener('click',async()=>{
- if(!current)return;
- $('check').disabled=true;setStatus('Checking balance on Solana mainnet…');
+ const address=$('address').value.trim();
+ $('result').hidden=true;
+ if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)){showStatus('Enter a valid-looking Solana public address (base58).');return;}
+ $('check').disabled=true;showStatus('Checking public mainnet data…');
  try{
-  const conn=new solanaWeb3.Connection('https://api.mainnet-beta.solana.com','confirmed');
-  const lamports=await conn.getBalance(current.publicKey,'confirmed');
-  $('balance').textContent=(lamports/solanaWeb3.LAMPORTS_PER_SOL).toFixed(6)+' SOL';
-  setStatus('Balance retrieved successfully.');
- }catch(e){setStatus('Balance lookup failed: '+(e.message||'RPC unavailable'));}
+  const [balanceResult,signatures]=await Promise.all([
+   rpc('getBalance',[address,{commitment:'confirmed'}]),
+   rpc('getSignaturesForAddress',[address,{limit:1,commitment:'confirmed'}])
+  ]);
+  $('balance').textContent=(Number(balanceResult.value)/1e9).toFixed(6)+' SOL';
+  if(!Array.isArray(signatures)||signatures.length===0){
+   $('classification').textContent='No prior activity found';
+   $('classification').className='alert';
+   $('lastActivity').textContent='No transaction returned by the RPC.';
+   $('age').textContent='Not applicable';
+   showStatus('Lookup complete. This address has no transaction history visible to the queried RPC.');
+  }else{
+   const latest=signatures[0];
+   if(typeof latest.blockTime!=='number'){
+    $('classification').textContent='Activity found — age unknown';
+    $('classification').className='alert';
+    $('lastActivity').textContent='A transaction exists, but its timestamp was unavailable.';
+    $('age').textContent='Unknown';
+    showStatus('Lookup complete, but the latest transaction timestamp could not be verified.');
+   }else{
+    const date=new Date(latest.blockTime*1000);
+    const days=Math.floor((Date.now()-date.getTime())/86400000);
+    $('lastActivity').textContent=date.toLocaleString()+' (local time)';
+    $('age').textContent=days.toLocaleString()+' days';
+    if(days>=365){
+     $('classification').textContent='DORMANT — 365+ days since last activity';
+     $('classification').className='good';
+     showStatus('Match: prior transaction history exists and the latest recorded transaction is at least 365 days old.');
+    }else{
+     $('classification').textContent='ACTIVE — activity within the past year';
+     $('classification').className='alert';
+     showStatus('Not dormant: the latest recorded transaction is less than 365 days old.');
+    }
+   }
+  }
+  $('result').hidden=false;
+ }catch(error){showStatus('Could not complete the check: '+(error.message||'RPC unavailable')+'. Try again later.');}
  finally{$('check').disabled=false;}
 });
 </script></body></html>
