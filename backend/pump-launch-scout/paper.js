@@ -1,5 +1,5 @@
 "use strict";
-const fetchJson=async(url)=>{const r=await fetch(url,{headers:{accept:"application/json","user-agent":"PumpLaunchScout-Paper/1.0"},signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error("HTTP "+r.status);return r.json();};
+const fetchJson=async(url)=>{let last;for(let attempt=0;attempt<4;attempt++){try{const r=await fetch(url,{headers:{accept:"application/json","user-agent":"PumpLaunchScout-Paper/1.1"},signal:AbortSignal.timeout(10000)});if(r.status===429||r.status>=500){last=Error("HTTP "+r.status);await new Promise(ok=>setTimeout(ok,Math.min(30000,2000*Math.pow(2,attempt))));continue;}if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}catch(e){last=e;if(attempt<3)await new Promise(ok=>setTimeout(ok,1000*Math.pow(2,attempt)));}}throw last||Error("Request failed");};
 class PaperTrader{
   constructor(){this.positions=[];this.trades=[];this.candidates=[];this.seen=new Set();this.startingBalance=100;this.entryUsd=5;this.maxOpen=2;this.dailyLossLimit=10;this.stopPct=20;this.takePct=40;this.feePct=1;this.lastTick=null;this.errors=0;}
   async price(mint){const d=await fetchJson("https://api.dexscreener.com/latest/dex/tokens/"+encodeURIComponent(mint));const ps=(d.pairs||[]).filter(p=>p.chainId==="solana"&&Number(p.priceUsd)>0);ps.sort((a,b)=>(Number(b.liquidity?.usd)||0)-(Number(a.liquidity?.usd)||0));return ps[0]||null;}
