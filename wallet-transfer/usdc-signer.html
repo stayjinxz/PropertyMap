@@ -21,70 +21,80 @@
 </section>
 <section class="panel small"><strong>Security</strong><p class="warn">This page never asks for a seed phrase or private key. A compatible wallet signer must be available in the browser. Review the recipient and amount in your wallet before approving. Transfers are irreversible.</p></section>
 </main>
-<script type="module">
-import {Connection,PublicKey,Transaction} from 'https://esm.sh/@solana/web3.js@1.98.4';
-import {getAssociatedTokenAddress,createAssociatedTokenAccountIdempotentInstruction,createTransferCheckedInstruction,getAccount} from 'https://esm.sh/@solana/spl-token@0.4.14?external=@solana/web3.js';
+<script>
 const EXPECTED='5HyuEudHKLNWNwRp9FHyizdKy8HiQBj7A93C5Q5nABqd';
-const MINT=new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
-const connection=new Connection('https://api.mainnet-beta.solana.com','confirmed');
+const MINT_STR='EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const $=id=>document.getElementById(id);
-let provider=null,owner=null,usdcBalance=0;
+let provider=null,owner=null,usdcBalance=0,solana=null,token=null,connection=null,mint=null;
 function say(s){$('status').textContent=s}
-function getProvider(){return window.solflare?.isSolflare?window.solflare:(window.solana?.isPhantom||window.solana?.isSolflare?window.solana:null)}
-async function refreshBalance(){
- const ata=await getAssociatedTokenAddress(MINT,owner);
- try{const acct=await getAccount(connection,ata);usdcBalance=Number(acct.amount)/1e6;$('balance').textContent=usdcBalance.toLocaleString(undefined,{maximumFractionDigits:6})+' USDC'}
- catch(e){usdcBalance=0;$('balance').textContent='0 USDC (token account not found)'}
+function getProvider(){
+ return window.solflare?.isSolflare ? window.solflare :
+  window.phantom?.solana ? window.phantom.solana :
+  window.solana?.isPhantom||window.solana?.isSolflare ? window.solana :
+  window.backpack?.solana ? window.backpack.solana : null;
 }
-$('connect').onclick=async()=>{
+$('connect').addEventListener('click',async()=>{
+ const btn=$('connect');btn.disabled=true;btn.textContent='Connecting…';
+ say('Checking for a wallet connection…');
  try{
   provider=getProvider();
-  if(!provider)throw Error('No compatible wallet signer detected in this browser. Open this page in a browser that has your Solana wallet available.');
+  if(!provider){
+   say('No wallet was detected in this browser. On iPhone, open this exact page inside the Solflare app’s built-in browser, then tap Connect wallet again. This page cannot sign using only a public address.');
+   return;
+  }
   const result=await provider.connect();
-  owner=new PublicKey(result?.publicKey||provider.publicKey);
+  const key=result?.publicKey||provider.publicKey;
+  if(!key)throw Error('Wallet did not return a public address.');
+  owner=key.toBase58?key:new (await import('https://esm.sh/@solana/web3.js@1.98.4')).PublicKey(key.toString());
   $('walletAddress').textContent='Connected: '+owner.toBase58();
   if(owner.toBase58()!==EXPECTED)throw Error('Connected wallet does not match the specified sender address. No transfer enabled.');
   $('walletState').textContent='Connected · sender verified';
-  await refreshBalance();
   $('send').disabled=false;
   say('Wallet connected and sender verified. Enter the amount, then review the transfer.');
- }catch(e){$('send').disabled=true;say('Connection failed: '+(e.message||e))}
-};
-$('send').onclick=async()=>{
+ }catch(e){$('send').disabled=true;say('Connection failed: '+(e?.message||String(e)))}
+ finally{btn.disabled=false;btn.textContent='Connect wallet'}
+});
+$('send').addEventListener('click',async()=>{
  $('send').disabled=true;
  try{
   if(!provider||!owner||owner.toBase58()!==EXPECTED)throw Error('Connect the specified sender wallet first.');
-  const recipient=new PublicKey($('recipient').value.trim());
+  say('Loading Solana transaction libraries…');
+  const web3=await import('https://esm.sh/@solana/web3.js@1.98.4');
+  token=await import('https://esm.sh/@solana/spl-token@0.4.14?external=@solana/web3.js');
+  connection=new web3.Connection('https://api.mainnet-beta.solana.com','confirmed');
+  mint=new web3.PublicKey(MINT_STR);
+  const recipient=new web3.PublicKey($('recipient').value.trim());
   if(recipient.equals(owner))throw Error('Recipient must be a different wallet.');
   const amount=Number($('amount').value);
   if(!Number.isFinite(amount)||amount<=0||!Number.isSafeInteger(Math.round(amount*1e6)))throw Error('Enter a valid USDC amount with no more than 6 decimal places.');
   const units=BigInt(Math.round(amount*1e6));
-  await refreshBalance();
-  if(units>BigInt(Math.round(usdcBalance*1e6)))throw Error('Insufficient USDC balance.');
-  say('Preparing transfer and checking token accounts…');
-  const senderAta=await getAssociatedTokenAddress(MINT,owner);
-  const recipientAta=await getAssociatedTokenAddress(MINT,recipient);
-  const tx=new Transaction();
-  tx.add(createAssociatedTokenAccountIdempotentInstruction(owner,recipientAta,recipient,MINT));
-  tx.add(createTransferCheckedInstruction(senderAta,MINT,recipientAta,owner,units,6));
+  const senderAta=await token.getAssociatedTokenAddress(mint,owner);
+  let balance=0n;
+  try{const acct=await token.getAccount(connection,senderAta);balance=acct.amount;$('balance').textContent=(Number(balance)/1e6).toLocaleString()+' USDC'}
+  catch(e){if(e?.name!=='TokenAccountNotFoundError'&&e?.name!=='TokenInvalidAccountOwnerError')throw e;$('balance').textContent='0 USDC'}
+  if(units>balance)throw Error('Insufficient USDC balance.');
+  const recipientAta=await token.getAssociatedTokenAddress(mint,recipient);
+  const tx=new web3.Transaction();
+  tx.add(token.createAssociatedTokenAccountIdempotentInstruction(owner,recipientAta,recipient,mint));
+  tx.add(token.createTransferCheckedInstruction(senderAta,mint,recipientAta,owner,units,6));
   const latest=await connection.getLatestBlockhash('confirmed');
   tx.feePayer=owner;tx.recentBlockhash=latest.blockhash;
-  say('Transaction prepared. Confirm the exact USDC amount and recipient in your wallet.');
+  say('Review the exact recipient and amount in your wallet before approving.');
   let signature;
   if(typeof provider.signAndSendTransaction==='function'){
    const sent=await provider.signAndSendTransaction(tx);
    signature=sent?.signature||sent;
+   if(typeof signature!=='string'&&signature?.length)signature=web3.bs58?.encode(signature);
   }else if(typeof provider.signTransaction==='function'){
    const signed=await provider.signTransaction(tx);
    signature=await connection.sendRawTransaction(signed.serialize());
-  }else throw Error('This wallet provider does not expose transaction signing.');
-  if(typeof signature!=='string')signature=signature?.signature||String(signature);
-  say('Transaction submitted. Waiting for Solana confirmation…');
+  }else throw Error('This wallet does not support transaction signing.');
+  if(typeof signature!=='string')throw Error('Wallet returned an unrecognized transaction signature.');
+  say('Transaction submitted. Waiting for confirmation…');
   const confirmation=await connection.confirmTransaction({signature,blockhash:latest.blockhash,lastValidBlockHeight:latest.lastValidBlockHeight},'confirmed');
   if(confirmation.value?.err)throw Error('Transaction failed on-chain: '+JSON.stringify(confirmation.value.err));
-  say('Transfer confirmed. Signature: '+signature+' · Solscan: https://solscan.io/tx/'+signature);
-  await refreshBalance();
- }catch(e){say('Transfer not completed: '+(e.message||e))}
+  say('Transfer confirmed. Signature: '+signature+' · https://solscan.io/tx/'+signature);
+ }catch(e){say('Transfer not completed: '+(e?.message||String(e)))}
  finally{$('send').disabled=!owner||owner.toBase58()!==EXPECTED}
-};
+});
 </script></body></html>
