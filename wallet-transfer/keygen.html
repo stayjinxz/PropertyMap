@@ -2,88 +2,71 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Solana Dormant Wallet Checker</title>
+<title>Solana Network Scanner</title>
 <style>
-:root{color-scheme:dark;--bg:#090d16;--panel:#111a2a;--line:#26344c;--muted:#9eacc2;--text:#f3f6fb;--accent:#8b7cff;--green:#4ade80;--amber:#ffd18b}
+:root{color-scheme:dark;--bg:#090d16;--panel:#111a2a;--line:#26344c;--muted:#9eacc2;--text:#f3f6fb;--accent:#8b7cff;--green:#4ade80}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#1a2140 0,#090d16 55%);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh;padding:28px 16px}
-main{max-width:720px;margin:auto}.brand{color:#b5aaff;font-weight:700;letter-spacing:.12em;font-size:12px}.hero{margin:10px 0 24px}h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:8px 0}p{color:var(--muted)}.panel{background:rgba(17,26,42,.94);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 12px 35px #0003}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:11px;padding:13px 17px;font-weight:700;font-size:15px;cursor:pointer;background:var(--accent);color:white}.btn:disabled{opacity:.5;cursor:wait}input{width:100%;background:#0a1220;border:1px solid #33435d;color:#eef3ff;border-radius:10px;padding:14px;font:14px ui-monospace,monospace}.field{margin:16px 0}label{display:block;font-weight:650;margin-bottom:7px}.status{padding:12px;background:#0b1422;border-radius:10px;color:var(--muted);margin-top:12px;overflow-wrap:anywhere}.result{padding:16px;border:1px solid var(--line);border-radius:12px;margin-top:14px}.result strong{display:block;margin-bottom:5px;font-size:18px}.good{color:var(--green)}.alert{color:var(--amber)}.stat{font-size:25px;font-weight:750}.muted{color:var(--muted)}.foot{font-size:12px;text-align:center;margin:25px 0}
+main{max-width:820px;margin:auto}.brand{color:#b5aaff;font-weight:700;letter-spacing:.12em;font-size:12px}h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:8px 0}p{color:var(--muted)}.panel{background:rgba(17,26,42,.94);border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 12px 35px #0003}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.btn{border:0;border-radius:11px;padding:13px 17px;font-weight:700;font-size:15px;cursor:pointer;background:var(--accent);color:white}.btn:disabled{opacity:.5;cursor:wait}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.stat{background:#0b1422;border:1px solid var(--line);border-radius:12px;padding:15px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:25px;display:block;margin-top:4px;overflow-wrap:anywhere}.status{padding:12px;background:#0b1422;border-radius:10px;color:var(--muted);margin-top:12px;overflow-wrap:anywhere}.good{color:var(--green)}.muted{color:var(--muted)}.foot{font-size:12px;text-align:center;margin:25px 0}
 </style></head>
 <body><main>
-<div class="brand">SOLANA TOOLS / PUBLIC-CHAIN LOOKUP</div>
-<header class="hero"><h1>Dormant Wallet Checker</h1><p>Check a Solana public address for prior on-chain activity and whether its most recent transaction was at least 365 days ago.</p></header>
+<div class="brand">SOLANA TOOLS / MAINNET ANALYTICS</div>
+<header><h1>Solana Network Scanner</h1><p>Automatically samples recent confirmed mainnet blocks and reports network-wide activity. No address input required.</p></header>
 <section class="panel">
-<div class="field"><label for="address">Solana public address</label><input id="address" autocomplete="off" spellcheck="false" placeholder="Paste a public address (base58)"></div>
-<div class="row"><button class="btn" id="check">Check address</button></div>
-<div id="status" class="status" role="status">Enter a public address to begin. This tool checks public blockchain data only.</div>
-<div id="result" class="result" aria-live="polite" hidden>
-<strong id="classification">—</strong>
-<div class="field"><span class="muted">Current SOL balance</span><div class="stat" id="balance">—</div></div>
-<div class="field"><span class="muted">Most recent transaction</span><div id="lastActivity">—</div></div>
-<div class="field"><span class="muted">Days since last transaction</span><div id="age">—</div></div>
+<div class="row"><button class="btn" id="scan">Scan now</button><span class="muted" id="updated">Not scanned yet</span></div>
+<div id="status" class="status" role="status">Ready. Press Scan now to sample recent blocks.</div>
+</section>
+<section class="panel">
+<div class="grid">
+<div class="stat"><small>Current slot</small><strong id="slot">—</strong></div>
+<div class="stat"><small>Blocks sampled</small><strong id="blocks">—</strong></div>
+<div class="stat"><small>Transactions sampled</small><strong id="txs">—</strong></div>
+<div class="stat"><small>Distinct addresses in sample</small><strong id="accounts">—</strong></div>
 </div>
 </section>
-<section class="panel"><strong>How classification works</strong><p><span class="good">Dormant (365+ days):</span> the address has at least one recorded transaction and its latest transaction is at least 365 days old.</p><p><span class="alert">Active (under 365 days):</span> the latest recorded transaction is newer than 365 days.</p><p>No transaction history is classified as <b>no prior activity</b>, not dormant. If the RPC cannot provide a reliable timestamp, the result is marked unknown.</p></section>
-<section class="panel"><strong>Privacy and safety</strong><p>This page accepts public addresses only. It does not generate, request, store, or use private keys or seed phrases. It queries public Solana RPC services for the address's balance and latest transaction. A dormant address is not necessarily abandoned, available, or safe to use.</p></section>
-<div class="foot">Public mainnet data only · 365-day inactivity threshold</div>
+<section class="panel"><strong>Recent block sample</strong><p id="details">No scan results yet.</p></section>
+<section class="panel"><strong>What this scanner can and cannot show</strong>
+<p>It scans recent public mainnet blocks and calculates aggregate activity from the transactions returned by the RPC. It does not enumerate every Solana wallet, identify dormant wallet owners, or determine whether an address is abandoned. A full historical inactivity index requires a dedicated archival/indexing data provider.</p>
+<p>Only public blockchain data is queried. No private keys or seed phrases are requested or handled.</p></section>
+<div class="foot">Solana mainnet · Confirmed commitment · Automatic public-data scan</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const endpoints=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
+const RPCS=['https://api.mainnet-beta.solana.com','https://solana-rpc.publicnode.com'];
 async function rpc(method,params){
- let lastError;
- for(const endpoint of endpoints){
-  try{
-   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-   if(!response.ok)throw new Error('RPC HTTP '+response.status);
-   const json=await response.json();if(json.error)throw new Error(json.error.message||'RPC error');return json.result;
-  }catch(error){lastError=error;}
- }
- throw lastError||new Error('RPC endpoints unavailable');
+ let err;
+ for(const url of RPCS){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});if(!r.ok)throw Error('RPC HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message||'RPC error');return j.result}catch(e){err=e}}
+ throw err||Error('RPC unavailable');
 }
-function showStatus(message){$('status').textContent=message;}
-$('check').addEventListener('click',async()=>{
- const address=$('address').value.trim();
- $('result').hidden=true;
- if(!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)){showStatus('Enter a valid-looking Solana public address (base58).');return;}
- $('check').disabled=true;showStatus('Checking public mainnet data…');
+async function scan(){
+ $('scan').disabled=true;$('status').textContent='Fetching latest slot and recent confirmed blocks…';
  try{
-  const [balanceResult,signatures]=await Promise.all([
-   rpc('getBalance',[address,{commitment:'confirmed'}]),
-   rpc('getSignaturesForAddress',[address,{limit:1,commitment:'confirmed'}])
-  ]);
-  $('balance').textContent=(Number(balanceResult.value)/1e9).toFixed(6)+' SOL';
-  if(!Array.isArray(signatures)||signatures.length===0){
-   $('classification').textContent='No prior activity found';
-   $('classification').className='alert';
-   $('lastActivity').textContent='No transaction returned by the RPC.';
-   $('age').textContent='Not applicable';
-   showStatus('Lookup complete. This address has no transaction history visible to the queried RPC.');
-  }else{
-   const latest=signatures[0];
-   if(typeof latest.blockTime!=='number'){
-    $('classification').textContent='Activity found — age unknown';
-    $('classification').className='alert';
-    $('lastActivity').textContent='A transaction exists, but its timestamp was unavailable.';
-    $('age').textContent='Unknown';
-    showStatus('Lookup complete, but the latest transaction timestamp could not be verified.');
-   }else{
-    const date=new Date(latest.blockTime*1000);
-    const days=Math.floor((Date.now()-date.getTime())/86400000);
-    $('lastActivity').textContent=date.toLocaleString()+' (local time)';
-    $('age').textContent=days.toLocaleString()+' days';
-    if(days>=365){
-     $('classification').textContent='DORMANT — 365+ days since last activity';
-     $('classification').className='good';
-     showStatus('Match: prior transaction history exists and the latest recorded transaction is at least 365 days old.');
-    }else{
-     $('classification').textContent='ACTIVE — activity within the past year';
-     $('classification').className='alert';
-     showStatus('Not dormant: the latest recorded transaction is less than 365 days old.');
+  const slot=await rpc('getSlot',[{commitment:'confirmed'}]);
+  const start=Math.max(0,slot-24);
+  const blockSlots=await rpc('getBlocks',[start,slot,{commitment:'confirmed'}]);
+  const chosen=(blockSlots||[]).slice(-12);
+  let txCount=0;const accounts=new Set();const summaries=[];
+  for(const s of chosen){
+   try{
+    const b=await rpc('getBlock',[s,{commitment:'confirmed',transactionDetails:'full',rewards:false,maxSupportedTransactionVersion:0}]);
+    if(!b)continue;
+    const txs=b.transactions||[];txCount+=txs.length;
+    for(const tx of txs){
+     const keys=tx.transaction?.message?.accountKeys||[];
+     for(const k of keys){const a=typeof k==='string'?k:(k.pubkey||'');if(a)accounts.add(a)}
     }
-   }
+    summaries.push('Slot '+s+': '+txs.length.toLocaleString()+' transactions');
+   }catch(e){summaries.push('Slot '+s+': block details unavailable');}
   }
-  $('result').hidden=false;
- }catch(error){showStatus('Could not complete the check: '+(error.message||'RPC unavailable')+'. Try again later.');}
- finally{$('check').disabled=false;}
-});
+  $('slot').textContent=Number(slot).toLocaleString();
+  $('blocks').textContent=summaries.filter(x=>!x.includes('unavailable')).length.toLocaleString();
+  $('txs').textContent=txCount.toLocaleString();
+  $('accounts').textContent=accounts.size.toLocaleString();
+  $('details').textContent=summaries.length?summaries.join(' · '):'No block details were returned in this sample.';
+  $('updated').textContent='Updated '+new Date().toLocaleTimeString();
+  $('status').textContent='Scan complete. These figures describe only the sampled recent blocks, not the entire Solana chain.';
+ }catch(e){$('status').textContent='Scan failed: '+(e.message||'RPC unavailable')+'. Try again in a moment.'}
+ finally{$('scan').disabled=false}
+}
+$('scan').addEventListener('click',scan);
+scan();
 </script></body></html>
