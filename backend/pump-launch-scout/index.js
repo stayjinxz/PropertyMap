@@ -1,114 +1,16 @@
 "use strict";
-
-const http = require("node:http");
-const WebSocket = require("ws");
-
-const PORT = Number(process.env.PORT || 3000);
-const FEED_URL = "wss://pumpportal.fun/api/data";
-const RECONNECT_MS = 3000;
-const SEEN_LIMIT = 5000;
-
-let socket;
-let reconnectTimer;
-let lastMessageAt = null;
-let connected = false;
-let received = 0;
-const seen = new Set();
-
-function log(event, details = {}) {
-  console.log(JSON.stringify({ time: new Date().toISOString(), event, ...details }));
-}
-
-function scheduleReconnect() {
-  if (reconnectTimer) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connect();
-  }, RECONNECT_MS);
-}
-
-function connect() {
-  log("feed_connecting", { url: FEED_URL });
-  socket = new WebSocket(FEED_URL);
-
-  socket.on("open", () => {
-    connected = true;
-    log("feed_connected");
-    socket.send(JSON.stringify({ method: "subscribeNewToken" }));
-    log("subscribed", { channel: "new_tokens" });
-  });
-
-  socket.on("message", (raw) => {
-    lastMessageAt = new Date().toISOString();
-    received += 1;
-    let event;
-    try {
-      event = JSON.parse(raw.toString());
-    } catch {
-      log("feed_non_json_message");
-      return;
-    }
-
-    const mint = event.mint || event.token?.mint || event.data?.mint;
-    if (mint) {
-      if (seen.has(mint)) return;
-      seen.add(mint);
-      if (seen.size > SEEN_LIMIT) seen.delete(seen.values().next().value);
-    }
-
-    // Intentionally logs discovery only. No trading or wallet signing is enabled.
-    log("new_token_event", {
-      mint: mint || null,
-      name: event.name || event.token?.name || null,
-      symbol: event.symbol || event.token?.symbol || null,
-      signature: event.signature || null,
-      uri: event.uri || null,
-      raw: mint ? undefined : event
-    });
-  });
-
-  socket.on("error", (error) => {
-    log("feed_error", { message: error.message });
-  });
-
-  socket.on("close", (code, reason) => {
-    connected = false;
-    log("feed_closed", { code, reason: reason.toString() });
-    scheduleReconnect();
-  });
-}
-
-const server = http.createServer((req, res) => {
-  if (req.url === "/health") {
-    const body = {
-      service: "PUMP LAUNCH SCOUT",
-      status: connected ? "connected" : "disconnected",
-      connected,
-      lastMessageAt,
-      messagesReceived: received,
-      mode: "MONITOR_ONLY",
-      tradingEnabled: false,
-      approvalRequired: true
-    };
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify(body));
-    return;
-  }
-  res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-  res.end("PUMP LAUNCH SCOUT is running. See /health.\n");
-});
-
-server.listen(PORT, () => {
-  log("http_server_listening", { port: PORT });
-  connect();
-});
-
-function shutdown() {
-  log("shutdown");
-  if (reconnectTimer) clearTimeout(reconnectTimer);
-  if (socket && socket.readyState === WebSocket.OPEN) socket.close();
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(1), 5000).unref();
-}
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+const http=require("node:http"),WebSocket=require("ws");
+const PORT=Number(process.env.PORT||3000),FEED_URL="wss://pumpportal.fun/api/data";
+const seen=new Set(),tokens=[],alerts=[];let socket,reconnectTimer,connected=false,received=0,lastMessageAt=null,queue=[],busy=false;
+function log(event,details={}){console.log(JSON.stringify({time:new Date().toISOString(),event,...details}));}
+async function getJson(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);try{const r=await fetch(url,{signal:c.signal,headers:{accept:"application/json","user-agent":"PumpLaunchScout/1.1"}});if(!r.ok)throw Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(t);}}
+function riskFrom(r){const risks=Array.isArray(r?.risks)?r.risks:[];let s=Number(r?.score_normalised);if(!Number.isFinite(s))s=Number(r?.score);if(!Number.isFinite(s))s=null;const reasons=risks.map(x=>String(x.name||x.description||"Risk flag"));if(r?.token?.mintAuthority)reasons.push("Mint authority remains active");if(r?.token?.freezeAuthority)reasons.push("Freeze authority remains active");return{score:s===null?null:Math.max(0,Math.min(100,Math.round(s))),reasons};}
+async function inspect(item){const out={...item,analyzedAt:new Date().toISOString(),riskScore:null,verdict:"UNVERIFIED",reasons:["No independent security report available"],liquidityUsd:null,rugcheckAvailable:false};const [rc,dx]=await Promise.allSettled([getJson("https://api.rugcheck.xyz/v1/tokens/"+encodeURIComponent(item.mint)+"/report/summary"),getJson("https://api.dexscreener.com/latest/dex/tokens/"+encodeURIComponent(item.mint))]);if(rc.status==="fulfilled"){out.rugcheckAvailable=true;const x=riskFrom(rc.value);out.riskScore=x.score;out.reasons=x.reasons;if(x.score===null)out.reasons.push("RugCheck returned no usable score");}if(dx.status==="fulfilled"){const pairs=(dx.value?.pairs||[]).filter(p=>p.chainId==="solana");pairs.sort((a,b)=>(Number(b.liquidity?.usd)||0)-(Number(a.liquidity?.usd)||0));if(pairs[0]){out.liquidityUsd=Number(pairs[0].liquidity?.usd)||0;if(out.liquidityUsd<5000)out.reasons.push("Thin DEX liquidity under $5,000");if(out.liquidityUsd<1000)out.reasons.push("Extremely thin DEX liquidity under $1,000");if(out.riskScore!==null&&out.liquidityUsd<1000)out.riskScore=Math.min(100,out.riskScore+15);}}out.verdict=!out.rugcheckAvailable||out.riskScore===null?"UNVERIFIED":out.riskScore>=66?"HIGH_RISK":out.riskScore>=26?"CAUTION":"LOWER_RISK";out.reasons=[...new Set(out.reasons)].slice(0,12);return out;}
+function addAlert(t){const a={time:new Date().toISOString(),level:t.verdict,name:t.name,symbol:t.symbol,mint:t.mint,score:t.riskScore,reasons:t.reasons};alerts.unshift(a);if(alerts.length>100)alerts.pop();log("risk_alert",a);}
+async function processQueue(){if(busy||!queue.length)return;busy=true;const item=queue.shift();try{const t=await inspect(item),i=tokens.findIndex(x=>x.mint===item.mint);if(i>=0)tokens[i]=t;else tokens.unshift(t);if(tokens.length>150)tokens.pop();if(t.verdict!=="LOWER_RISK")addAlert(t);log("token_analyzed",{mint:t.mint,verdict:t.verdict,riskScore:t.riskScore,liquidityUsd:t.liquidityUsd});}catch(e){log("analysis_error",{mint:item.mint,message:e.message});}finally{busy=false;if(queue.length)setTimeout(processQueue,1800);}}
+function connect(){log("feed_connecting",{url:FEED_URL});socket=new WebSocket(FEED_URL);socket.on("open",()=>{connected=true;log("feed_connected");socket.send(JSON.stringify({method:"subscribeNewToken"}));log("subscribed",{channel:"new_tokens"});});socket.on("message",raw=>{received++;lastMessageAt=new Date().toISOString();let e;try{e=JSON.parse(raw.toString());}catch{return;}const mint=e.mint||e.token?.mint||e.data?.mint;if(!mint){log("feed_control_message",{message:e.message||"non-token message"});return;}if(seen.has(mint))return;seen.add(mint);if(seen.size>5000)seen.delete(seen.values().next().value);const item={mint,name:e.name||e.token?.name||"Unknown",symbol:e.symbol||e.token?.symbol||"—",signature:e.signature||null,uri:e.uri||null,discoveredAt:new Date().toISOString()};tokens.unshift({...item,riskScore:null,verdict:"PENDING",reasons:["Security analysis queued"]});if(tokens.length>150)tokens.pop();queue.push(item);log("new_token_event",{mint,name:item.name,symbol:item.symbol});processQueue();});socket.on("error",e=>log("feed_error",{message:e.message}));socket.on("close",(code,reason)=>{connected=false;log("feed_closed",{code,reason:reason.toString()});if(!reconnectTimer)reconnectTimer=setTimeout(()=>{reconnectTimer=null;connect();},3000);});}
+const dashboard="<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='refresh' content='20'><title>PUMP LAUNCH SCOUT</title><style>body{font:15px system-ui;background:#0b1020;color:#edf2ff;margin:0;padding:20px}main{max-width:900px;margin:auto}.card{background:#141d33;border:1px solid #263451;border-radius:12px;padding:14px;margin:10px 0}.muted{color:#9ba8c7}.mint{font:12px monospace;overflow-wrap:anywhere}.LOWER_RISK{color:#70e0a2}.CAUTION{color:#ffd27a}.HIGH_RISK{color:#ff8585}.UNVERIFIED,.PENDING{color:#b5c1dc}a{color:#9ec5ff}</style></head><body><main><h1>PUMP LAUNCH SCOUT</h1><p class='muted'>Live token discovery · risk screening · manual approval only. Automated trading is OFF.</p><p><a href='/health'>Health</a> · <a href='/tokens'>Token feed JSON</a> · <a href='/alerts'>Alerts JSON</a></p><div id='status'>Loading…</div><h2>Recent launches</h2><div id='tokens'></div><h2>Risk alerts</h2><div id='alerts'></div></main><script>const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));async function load(){const z=await Promise.all([fetch('/health').then(r=>r.json()),fetch('/tokens').then(r=>r.json()),fetch('/alerts').then(r=>r.json())]);document.getElementById('status').textContent=z[0].connected?'FEED CONNECTED':'FEED DISCONNECTED';document.getElementById('tokens').innerHTML=z[1].tokens.map(x=>'<div class=\"card\"><b>'+esc(x.name)+' ('+esc(x.symbol)+')</b> <b class=\"'+esc(x.verdict)+'\">'+(x.riskScore===null?'—':esc(x.riskScore)+'/100')+' · '+esc(x.verdict)+'</b><p class=\"mint\">'+esc(x.mint)+'</p><p>'+esc((x.reasons||[]).join(' · '))+'</p><p class=\"muted\">Liquidity: '+(x.liquidityUsd===null?'unknown':'$'+Math.round(x.liquidityUsd).toLocaleString())+' · <a href=\"https://rugcheck.xyz/tokens/'+encodeURIComponent(x.mint)+'\" target=\"_blank\">RugCheck</a> · <a href=\"https://solscan.io/token/'+encodeURIComponent(x.mint)+'\" target=\"_blank\">Solscan</a></p></div>').join('')||'Waiting for launches…';document.getElementById('alerts').innerHTML=z[2].alerts.map(x=>'<div class=\"card\"><b class=\"'+esc(x.level)+'\">'+esc(x.level)+'</b> · '+esc(x.name)+' ('+esc(x.symbol)+')<p>'+esc((x.reasons||[]).join(' · '))+'</p><p class=\"mint\">'+esc(x.mint)+'</p></div>').join('')||'No alerts yet.';}load().catch(()=>document.getElementById('status').textContent='Dashboard reconnecting…');</script></body></html>";
+const server=http.createServer((req,res)=>{if(req.url==="/health"){res.writeHead(200,{"content-type":"application/json; charset=utf-8"});return res.end(JSON.stringify({service:"PUMP LAUNCH SCOUT",status:connected?"connected":"disconnected",connected,lastMessageAt,messagesReceived:received,tokensTracked:tokens.length,queuedAnalyses:queue.length,mode:"MONITOR_ONLY",tradingEnabled:false,approvalRequired:true}));}if(req.url==="/tokens"){res.writeHead(200,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});return res.end(JSON.stringify({tokens}));}if(req.url==="/alerts"){res.writeHead(200,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});return res.end(JSON.stringify({alerts}));}if(req.url==="/"||req.url==="/dashboard"){res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store"});return res.end(dashboard);}res.writeHead(200,{"content-type":"text/plain"});res.end("PUMP LAUNCH SCOUT is running. Open /dashboard or /health.\n");});
+server.listen(PORT,()=>{log("http_server_listening",{port:PORT});connect();});
+function shutdown(){log("shutdown");if(reconnectTimer)clearTimeout(reconnectTimer);if(socket&&socket.readyState===WebSocket.OPEN)socket.close();server.close(()=>process.exit(0));setTimeout(()=>process.exit(1),5000).unref();}
+process.on("SIGTERM",shutdown);process.on("SIGINT",shutdown);
