@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131b"><title>Solana Transfer</title>
+<style>
+:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#10131b;color:#f4f6fb}
+*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);min-height:100vh;background:radial-gradient(ellipse at top,#202b43,#10131b 58%)}
+main{max-width:520px;margin:0 auto;padding:30px 0 42px}.brand{font-size:13px;color:#aab5cb;letter-spacing:.12em;text-transform:uppercase}
+h1{font-size:30px;margin:10px 0 6px}.sub{color:#aab5cb;line-height:1.5;margin:0 0 24px}
+.panel{background:#1a2030;border:1px solid #303a50;border-radius:20px;padding:18px;margin:14px 0}
+label{display:block;font-size:13px;color:#aab5cb;margin:14px 0 8px}
+input{width:100%;background:#101725;color:#fff;border:1px solid #3a4760;border-radius:12px;padding:15px;font-size:15px;outline:none}
+input:focus{border-color:#8baaff}.wallet{font-size:13px;word-break:break-all;color:#d8e1f5;line-height:1.5}
+button{width:100%;border:0;border-radius:14px;padding:16px;font-size:16px;font-weight:700;background:#b9ceff;color:#111827;margin-top:14px}
+button.secondary{background:#2a354a;color:#f4f6fb;border:1px solid #46536b}
+button:disabled{opacity:.45}.hint{font-size:12px;color:#aab5cb;line-height:1.55}.status{font-size:13px;line-height:1.5;overflow-wrap:anywhere;margin-top:14px;color:#d9e4ff}
+.warn{border-left:3px solid #e7b65d;padding-left:12px;color:#e8d8b6;font-size:12px;line-height:1.5}
+a{color:#b9ceff}
+</style></head>
+<body><main>
+<div class="brand">Solana · self-custody</div><h1>Wallet transfer</h1>
+<p class="sub">Connect your sending wallet and approve the transfer inside Phantom. Your keys stay in your wallet.</p>
+<section class="panel">
+<div style="font-size:13px;color:#aab5cb">CONNECTED WALLET</div>
+<div id="wallet" class="wallet" style="margin-top:8px">Not connected</div>
+<button id="connect">Connect Phantom</button>
+</section>
+<section class="panel">
+<label for="recipient">Recipient address</label>
+<input id="recipient" autocomplete="off" spellcheck="false" value="GTyLYjt6WS5g8KMAXH5ZhEzMN7aP597rdHSREsrsy2DM">
+<label for="amount">Amount (SOL)</label>
+<input id="amount" inputmode="decimal" type="number" min="0.000001" step="0.001" value="0.5">
+<p class="hint">Network: Solana mainnet-beta. The sender also needs a little extra SOL for the network fee.</p>
+<button id="send" disabled>Review &amp; send</button>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+</section>
+<section class="panel">
+<div class="warn">Only approve after checking the recipient and amount in Phantom. This page cannot recover funds sent to a wrong address. It never asks for a seed phrase or private key.</div>
+<p class="hint" style="margin-bottom:0">For iPhone: open this page in Phantom's in-app browser so the wallet connection is available. If Phantom is not detected, open Phantom → Browser and visit this page there.</p>
+</section>
+</main>
+<script src="https://unpkg.com/@solana/web3.js@1.95.3/lib/index.iife.min.js"></script>
+<script>
+const SENDER_HINT="EWPZxvimUchLrv6WbUMMs6Yr962C1RCWakUdnE118gRJ";
+const $=id=>document.getElementById(id);let provider=null,publicKey=null;
+function say(t){$("status").textContent=t}
+function getProvider(){if(window.phantom?.solana?.isPhantom)return window.phantom.solana;if(window.solana?.isPhantom)return window.solana;return null}
+async function connect(){provider=getProvider();if(!provider){say("Phantom was not detected. Open this page in Phantom's in-app browser.");return}
+try{const r=await provider.connect();publicKey=r.publicKey.toString();$("wallet").textContent=publicKey+(publicKey===SENDER_HINT?" · expected sender":" · check this is your intended sending wallet");$("connect").textContent="Wallet connected";$("send").disabled=false;say("Connected. Review the recipient and amount before sending.");}catch(e){say("Connection cancelled: "+(e.message||e));}}
+$("connect").addEventListener("click",connect);
+$("send").addEventListener("click",async()=>{
+try{
+if(!provider||!publicKey){say("Connect Phantom first.");return}
+const recipientText=$("recipient").value.trim(),amount=Number($("amount").value);
+if(!window.solanaWeb3){say("Solana library did not load. Check your connection and reload.");return}
+const {PublicKey,SystemProgram,Transaction,Connection,LAMPORTS_PER_SOL}=solanaWeb3;
+const recipient=new PublicKey(recipientText);
+if(!Number.isFinite(amount)||amount<=0||amount>1000000){say("Enter a valid SOL amount.");return}
+if(recipient.toString()===publicKey){say("Sender and recipient are the same wallet.");return}
+const lamports=Math.round(amount*LAMPORTS_PER_SOL);
+if(!Number.isSafeInteger(lamports)||lamports<1){say("Amount is too small or invalid.");return}
+const connection=new Connection("https://api.mainnet-beta.solana.com","confirmed");
+$("send").disabled=true;say("Checking balance and preparing transaction…");
+const sender=new PublicKey(publicKey),balance=await connection.getBalance(sender);
+const latest=await connection.getLatestBlockhash("confirmed");
+const tx=new Transaction({feePayer:sender,recentBlockhash:latest.blockhash}).add(SystemProgram.transfer({fromPubkey:sender,toPubkey:recipient,lamports}));
+const fee=await connection.getFeeForMessage(tx.compileMessage(),"confirmed");
+if(balance<lamports+(fee.value||5000)){say("Insufficient balance for this transfer plus network fee.");$("send").disabled=false;return}
+const feeSol=(fee.value||5000)/LAMPORTS_PER_SOL;
+const ok=confirm("Send "+amount+" SOL from\n"+publicKey+"\nto\n"+recipient.toString()+"\n\nEstimated network fee: "+feeSol+" SOL\n\nPhantom will ask you to approve the transaction.");
+if(!ok){say("Cancelled. No transaction was sent.");$("send").disabled=false;return}
+say("Waiting for Phantom signature…");
+const result=await provider.signAndSendTransaction(tx);
+const signature=typeof result==="string"?result:result.signature;
+say("Transaction submitted. Waiting for confirmation… Signature: "+signature);
+await connection.confirmTransaction({signature,blockhash:latest.blockhash,lastValidBlockHeight:latest.lastValidBlockHeight},"confirmed");
+say("Confirmed. View on Solscan: https://solscan.io/tx/"+signature);
+}catch(e){say("Transaction not confirmed: "+(e.message||e));}
+finally{$("send").disabled=!publicKey;}
+});
+</script></body></html>
